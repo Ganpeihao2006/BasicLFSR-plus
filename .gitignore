@@ -1,8 +1,54 @@
+# Python
 __pycache__/
+*.pyc
+*.pyo
+
+# IDE / OS
 .idea/
-log/*
+.vscode/
+.DS_Store
+
+# Logs
+*.log
+*.err.log
+log/
+
+# Archives / binary docs
+*.zip
+*.rar
+*.tar
+*.gz
+*.pdf
+
+# Checkpoints / pretrained models
 *.pth
 *.pt
+*.ckpt
+*.safetensors
+pth/
+liif/weights/
+
+# Raw / generated data (large, not tracked)
+datasets/
+data_for_training/
+data_for_test/
 *.h5
-*.tar
-.DS_Store
+*.mat
+
+# Temporary experiment outputs (registry.csv stays tracked)
+experiments/artifacts/
+
+# Generated document render previews (source md/docx stays tracked)
+ican/project_plan/render/
+
+# ML tracking / caches
+wandb/
+runs/
+tensorboard/
+lightning_logs/
+mlruns/
+
+# Codex local state (keep config/agents, ignore session/auth state)
+.codex/sessions/
+.codex/auth.json
+.codex/*.json

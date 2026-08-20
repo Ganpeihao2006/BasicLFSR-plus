@@ -1,0 +1,24 @@
+Use subagents and begin FlatLight milestone M1.
+
+First, do not modify source code.
+
+Delegate in parallel:
+1. literature_researcher:
+   identify the exact EPIT/BasicLFSR-plus assumptions relevant to spatial SR and angular resolution, plus directly relevant sparse-angular LF work.
+2. lf_algorithm_engineer:
+   inspect the local BasicLFSR-plus repository and map every place where angular resolution/view ordering affects EPIT-SSR. Return files, symbols and tensor shapes only.
+3. experiment_engineer:
+   design the smallest fair experiment to compare 3×3 multi-view reconstruction against a single-image baseline.
+4. reviewer:
+   wait for the first three summaries, then attack whether the proposed experiment can actually support H1/H2.
+
+After all agents return, synthesize:
+- verified facts;
+- unknowns;
+- exact code changes proposed;
+- experiment matrix;
+- success/failure thresholds;
+- risks;
+- next single action.
+
+Do not claim the 3×3 idea works until experiment evidence exists.

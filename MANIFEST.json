@@ -1,0 +1,21 @@
+{
+  "generated": "2026-08-13T16:21:10.067465",
+  "project": "FlatLight",
+  "agents": [
+    "literature_researcher",
+    "lf_algorithm_engineer",
+    "experiment_engineer",
+    "camera_engineer",
+    "data_engineer",
+    "ican_product_manager",
+    "reviewer"
+  ],
+  "skills": [
+    "paper-deep-read",
+    "lightfield-literature-review",
+    "reproduce-basiclfsr",
+    "run-lf-experiment",
+    "camera-calibration",
+    "ican-review"
+  ]
+}

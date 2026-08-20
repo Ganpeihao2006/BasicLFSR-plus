@@ -1,0 +1,9 @@
+Implement the smallest configurable 3×3 sparse-angular EPIT-SSR experiment only after the upstream baseline is accepted.
+
+Have lf_algorithm_engineer own source edits.
+Preserve original behavior as a selectable baseline.
+Require tensor-shape/view-order sanity checks.
+Have experiment_engineer run the predefined comparison.
+Then have reviewer return PASS / CONDITIONAL PASS / FAIL / INCONCLUSIVE.
+
+Do not add camera-aware or degradation-aware modules in this experiment.

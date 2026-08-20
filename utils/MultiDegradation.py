@@ -212,7 +212,7 @@ class Bicubic(object):
     def __call__(self, input, scale=1/4):
         b, c, h, w = input.shape
 
-        weight0, weight1, indice0, indice1 = self.contribute([h, w], [int(h * scale), int(w * scale)], scale)
+        weight0, weight1, indice0, indice1 = self.contribute([h, w], [int(round(h * scale)), int(round(w * scale))], scale)
         weight0 = weight0[0].to(input.device)
         weight1 = weight1[0].to(input.device)
 
@@ -248,6 +248,7 @@ class LF_Noise(object):
 
 
 def random_crop_SAI(LF, LF_blured, SAI_patch):
+    SAI_patch = int(round(SAI_patch))
     [_, _, U, V, H, W] = LF.size()
     bdr = 0
     h_idx = np.random.randint(bdr, H - SAI_patch - bdr + 1)

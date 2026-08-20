@@ -12,6 +12,10 @@ class get_model(nn.Module):
         channels = 64
         self.angRes = args.angRes_in
         self.scale = args.scale_factor
+        if not isinstance(self.angRes, int) or self.angRes < 1:
+            raise ValueError('args.angRes_in must be a positive integer')
+        if not float(self.scale).is_integer():
+            raise ValueError('EPIT_SSR uses PixelShuffle and requires an integer scale_factor')
 
         #################### Initial Feature Extraction #####################
         self.conv_init0 = nn.Sequential(nn.Conv3d(1, channels, kernel_size=(1, 3, 3), padding=(0, 1, 1), bias=False))
@@ -43,6 +47,10 @@ class get_model(nn.Module):
 
     def forward(self, lr, info=None):
         [b, c, u, v, h, w] = lr.size()
+        if c != 3:
+            raise ValueError('EPIT_SSR expects RGB input with c=3, got c=%d' % c)
+        if u != self.angRes or v != self.angRes:
+            raise ValueError('EPIT_SSR angRes=%d, but input angular shape is %dx%d' % (self.angRes, u, v))
 
         # rgb2ycbcr
         lr_ycbcr = LF_rgb2ycbcr(lr)
@@ -62,7 +70,7 @@ class get_model(nn.Module):
         y = rearrange(y, 'b c (u h) (v w) -> b c u v h w', u=u, v=v)
 
         # ycbcr2rgb
-        sr_ycbcr[:, 0:1, :, :, :, :] += y
+        sr_ycbcr[:, 0:1, :, :, :, :] += y.float()
         out = {}
         out['SR'] = LF_ycbcr2rgb(sr_ycbcr)
         return out
@@ -106,7 +114,7 @@ class BasicTrans(nn.Module):
 
     def forward(self, buffer):
         [_, _, n, v, w] = buffer.size()
-        attn_mask = self.gen_mask(v, w, self.mask_field[0], self.mask_field[1]).to(buffer.device)
+        attn_mask = self.gen_mask(v, w, self.mask_field[0], self.mask_field[1]).to(buffer.device).to(buffer.dtype)
 
         epi_token = rearrange(buffer, 'b c n v w -> (v w) (b n) c')
         epi_token = self.linear_in(epi_token)

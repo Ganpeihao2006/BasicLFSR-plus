@@ -1,9 +1,11 @@
+import gc
 import random
 import matplotlib.pyplot as plt
 from torch.utils.data import DataLoader
 import importlib
 from tqdm import tqdm
 import torch.backends.cudnn as cudnn
+import torch.nn.functional as F
 from utils.utils import *
 from utils.utils_datasets import TrainSetDataLoader, MultiTestSetDataLoader
 from collections import OrderedDict
@@ -122,7 +124,7 @@ def main(args):
         ''' Save PTH  '''
         if args.local_rank == 0:
             if args.task == 'SSR':
-                save_ckpt_path = str(checkpoints_dir) + '/%s_%dx_%s_epoch_%02d_model.pth' % (args.model_name,
+                save_ckpt_path = str(checkpoints_dir) + '/%s_%.2fx_%s_epoch_%02d_model.pth' % (args.model_name,
                     args.scale_factor, args.task, idx_epoch + 1)
             elif args.task == 'ASR':
                 save_ckpt_path = str(checkpoints_dir) + '/%s_%dx%d_%dx%d_%s_epoch_%02d_model.pth' % (args.model_name,
@@ -145,8 +147,10 @@ def main(args):
 
 
         ''' Validation '''
-        step = 5
-        if idx_epoch%step == 0 or idx_epoch > 70:
+        step = getattr(args, 'val_interval', 5)
+        if step > 0 and (idx_epoch % step == 0 or idx_epoch > 70):
+            gc.collect()
+            torch.cuda.empty_cache()
             with torch.no_grad():
                 ''' Create Excel for PSNR/SSIM '''
                 excel_file = ExcelFile()
@@ -199,6 +203,8 @@ def main(args):
 def train(train_loader, device, net, criterion, optimizer):
     ''' training one epoch '''
     loss_list = []
+    use_amp = getattr(args, 'use_amp', False)
+    scaler = torch.cuda.amp.GradScaler(enabled=use_amp)
 
     # set the degradation function
     blur_func = LF_Blur(
@@ -208,38 +214,79 @@ def train(train_loader, device, net, criterion, optimizer):
         lambda_min=args.lambda_min, lambda_max=args.lambda_max,
     )
 
-    for idx_iter, (LF, img) in tqdm(enumerate(train_loader), total=len(train_loader), ncols=70):
+    for idx_iter, batch in tqdm(enumerate(train_loader), total=len(train_loader), ncols=70):
+        # 兼容官方 dataset（只返回 LF）和某些分支返回 (LF, img) 的情况
+        if isinstance(batch, (list, tuple)):
+            LF = batch[0]
+        else:
+            LF = batch
+        LF = LF.to(device)
         ''' degradation '''
         if args.task == 'SSR':
+            # 当前 batch 的放大倍率
+            if args.variable_scale:
+                scale = random.uniform(args.scale_min, args.scale_max)
+            else:
+                scale = float(args.scale_factor)
+            info = {'scale': scale}
+
             # Isotropic or Anisotropic Gaussian Blurs
-            [LF_degraded, kernels, sigmas] = blur_func(LF)
+            [LF_blur, kernels, sigmas] = blur_func(LF)
 
-            # down-sampling
-            LF_degraded = LF_Bicubic(LF_degraded, scale=1/args.scale_factor)
+            if args.variable_scale:
+                # 从 HR patch 中随机裁剪目标分辨率块，再下采样到 patch_for_train
+                hr_patch = int(round(args.patch_for_train * scale))
+                [_, _, _, H, W] = LF.size()
+                h_idx = random.randint(0, H - hr_patch)
+                w_idx = random.randint(0, W - hr_patch)
+                LF_target = LF[:, :, :, :, h_idx:h_idx + hr_patch, w_idx:w_idx + hr_patch]
+                LF_blur = LF_blur[:, :, :, :, h_idx:h_idx + hr_patch, w_idx:w_idx + hr_patch]
 
-            LF_input = LF_degraded
-            LF_target = LF
-            info = None
+                LF_input = LF_Bicubic(LF_blur, scale=1.0 / scale)
+
+                # 确保 LR 严格为 patch_for_train（中心裁剪或反射填充）
+                [_, _, _, h_lr, w_lr] = LF_input.size()
+                if h_lr > args.patch_for_train:
+                    dh = (h_lr - args.patch_for_train) // 2
+                    LF_input = LF_input[:, :, :, :, dh:dh + args.patch_for_train, :]
+                if w_lr > args.patch_for_train:
+                    dw = (w_lr - args.patch_for_train) // 2
+                    LF_input = LF_input[:, :, :, :, :, dw:dw + args.patch_for_train]
+                if h_lr < args.patch_for_train or w_lr < args.patch_for_train:
+                    pad_h = args.patch_for_train - h_lr
+                    pad_w = args.patch_for_train - w_lr
+                    LF_input = F.pad(LF_input, (pad_w // 2, pad_w - pad_w // 2,
+                                                pad_h // 2, pad_h - pad_h // 2),
+                                     mode='reflect')
+            else:
+                # down-sampling
+                LF_degraded = LF_Bicubic(LF_blur, scale=1.0 / args.scale_factor)
+                LF_input = LF_degraded
+                LF_target = LF
         elif args.task == 'ASR':
             angFactor = (args.angRes_out - 1) // (args.angRes_in - 1)
             LF_sampled = LF[:, :, ::angFactor, ::angFactor, :, :]
-            LF, LF_sampled = random_crop_SAI(LF, LF_sampled, SAI_patch=args.patch_for_train * args.scale_factor)
+            LF, LF_sampled = random_crop_SAI(LF, LF_sampled, SAI_patch=int(round(args.patch_for_train * args.scale_factor)))
 
             LF_input = LF_sampled
             LF_target = LF
             info = None
 
         ''' super-resolve the degraded LF images'''
-        LF_input = LF_input.to(device)      # low resolution
-        LF_target = LF_target.to(device)    # high resolution
         net.train()
-        LF_out = net(LF_input, info)
-        loss = criterion(LF_out, LF_target, info)
+        if use_amp:
+            with torch.autocast(device_type=device.type, dtype=torch.float16):
+                LF_out = net(LF_input, info)
+                loss = criterion(LF_out, LF_target, info)
+        else:
+            LF_out = net(LF_input, info)
+            loss = criterion(LF_out, LF_target, info)
 
         ''' calculate loss '''
         optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
+        scaler.scale(loss).backward()
+        scaler.step(optimizer)
+        scaler.update()
 
         loss_list.append(loss.data.cpu())
         pass
@@ -251,6 +298,7 @@ def train(train_loader, device, net, criterion, optimizer):
 def test(args, test_name, test_loader, net, excel_file, save_dir=None):
     psnr_list = []
     ssim_list = []
+    lpips_list = []
 
     # set the degradation function
     blur_func = LF_Blur(
@@ -263,15 +311,17 @@ def test(args, test_name, test_loader, net, excel_file, save_dir=None):
     for idx_iter, (LF, LF_name) in tqdm(enumerate(test_loader), total=len(test_loader), ncols=70):
         ''' degradation '''
         if args.task == 'SSR':
+            scale = float(args.scale_factor)
+            info = {'scale': scale}
+
             # Isotropic or Anisotropic Gaussian Blurs
             [LF_degraded, kernels, sigmas] = blur_func(LF)
 
             # down-sampling
-            LF_degraded = LF_Bicubic(LF_degraded, scale=1/args.scale_factor)
+            LF_degraded = LF_Bicubic(LF_degraded, scale=1.0 / scale)
 
             LF_input = LF_degraded
             LF_target = LF
-            info = None
         elif args.task == 'ASR':
             angFactor = (args.angRes_out_for_test - 1) // (args.angRes_in_for_test - 1)
             LF_sampled = LF[:, :, ::angFactor, ::angFactor, :, :]
@@ -400,6 +450,7 @@ def main_test(args):
 
         psnr_list = []
         ssim_list = []
+        lpips_list = []
         for index, test_name in enumerate(test_Names):
             test_loader = test_Loaders[index]
 

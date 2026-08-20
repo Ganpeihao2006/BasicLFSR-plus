@@ -14,8 +14,10 @@ class TrainSetDataLoader(Dataset):
         super(TrainSetDataLoader, self).__init__()
         self.scale = args.scale_factor
         self.task = args.task
-        self.angRes_in = args.angRes_in
-        self.angRes_out = args.angRes_out
+        self.angRes_in = int(args.angRes_in)
+        self.angRes_out = int(args.angRes_out)
+        if self.angRes_in <= 0 or self.angRes_out <= 0:
+            raise ValueError('TrainSetDataLoader requires positive angRes_in and angRes_out')
         self.patch_for_train = args.patch_for_train
         self.dataset_dir = args.path_for_train + args.task + '/'
         self.data_list = args.data_list_for_train
@@ -36,14 +38,20 @@ class TrainSetDataLoader(Dataset):
             LF = np.array(hf.get('LF'))  # LF image
 
         LF = torch.from_numpy(LF)
-        LF = self.random_crop(LF, self.angRes_in, self.patch_for_train * self.scale)
+        LF = self.random_crop(LF, self.angRes_in, int(round(self.patch_for_train * self.scale)))
         LF = self.augmentation(LF)
 
         return LF
 
     @staticmethod
     def random_crop(lf, angRes, patchsize):
+        angRes = int(round(angRes))
+        patchsize = int(round(patchsize))
         [_, U, V, H, W] = lf.size()
+        if U < angRes or V < angRes:
+            raise ValueError('random_crop: input angular size %dx%d is smaller than angRes %d' % (U, V, angRes))
+        if H < patchsize or W < patchsize:
+            raise ValueError('random_crop: input spatial size %dx%d is smaller than patchsize %d' % (H, W, patchsize))
         bdr = 0
         u_idx = random.randint(0, U - angRes)
         v_idx = random.randint(0, V - angRes)
@@ -89,8 +97,10 @@ def MultiTestSetDataLoader(args):
 class TestSetDataLoader(Dataset):
     def __init__(self, args, data_name):
         super(TestSetDataLoader, self).__init__()
-        self.angRes_in = args.angRes_in_for_test
-        self.angRes_out = args.angRes_out_for_test
+        self.angRes_in = int(args.angRes_in_for_test)
+        self.angRes_out = int(args.angRes_out_for_test)
+        if self.angRes_in <= 0 or self.angRes_out <= 0:
+            raise ValueError('TestSetDataLoader requires positive angRes_in_for_test and angRes_out_for_test')
         self.task = args.task
         self.dataset_dir = args.path_for_test + args.task + '/'
         self.data_list = [data_name]
@@ -110,6 +120,8 @@ class TestSetDataLoader(Dataset):
 
         LF = torch.from_numpy(LF)
         [_, U, V, H, W] = LF.size()
+        if U < self.angRes_out or V < self.angRes_out:
+            raise ValueError('TestSetDataLoader: input angular size %dx%d is smaller than angRes_out %d' % (U, V, self.angRes_out))
         LF = LF[:, (U - self.angRes_out) // 2:(U + self.angRes_out) // 2,
                 (V - self.angRes_out) // 2:(V + self.angRes_out) // 2, :, :]
 
@@ -145,3 +157,4 @@ def augmentation(data, label):
         data = data.transpose(1, 0)
         label = label.transpose(1, 0)
     return data, label
+

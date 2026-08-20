@@ -1,0 +1,12 @@
+Use the reproduce-basiclfsr skill.
+
+Goal:
+establish a trusted upstream BasicLFSR-plus / EPIT-SSR baseline before any 3×3 modification.
+
+Have lf_algorithm_engineer inspect but avoid architectural changes.
+Have experiment_engineer own commands, logs and metrics.
+After reproduction, have reviewer audit whether the baseline is trustworthy.
+
+Return:
+REPRODUCED / PARTIALLY REPRODUCED / NOT REPRODUCED
+with exact evidence and next action.

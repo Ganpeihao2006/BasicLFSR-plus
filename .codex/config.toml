@@ -1,0 +1,15 @@
+# FlatLight project-level Codex configuration
+
+sandbox_mode = "workspace-write"
+
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 4
+default_subagent_reasoning_effort = "medium"
+interrupt_message = true
+
+# Official OpenAI developer documentation MCP.
+# Useful when agents need to verify Codex/OpenAI configuration or APIs.
+[mcp_servers.openaiDeveloperDocs]
+url = "https://developers.openai.com/mcp"
+enabled = true

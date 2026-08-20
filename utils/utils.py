@@ -55,7 +55,10 @@ def create_dir(args):
     log_dir = Path(args.path_log)
     log_dir.mkdir(exist_ok=True)
     if args.task == 'SSR':
-        task_path = 'SSR_' + str(args.scale_factor) + 'x'
+        if getattr(args, 'angRes', 5) == 5:
+            task_path = 'SSR_' + str(args.scale_factor) + 'x'
+        else:
+            task_path = 'SSR_' + str(args.angRes) + 'x' + str(args.angRes) + '_' + str(args.scale_factor) + 'x'
     elif args.task == 'ASR':
         task_path = 'ASR_' + str(args.angRes_in) + 'x' + str(args.angRes_in) + '_' + str(args.angRes_out) + 'x' + str(args.angRes_out)
 
@@ -83,6 +86,9 @@ class Logger():
             print(str)
 
 
+_LPIPS_CACHE = {}
+
+
 def calculate_lpips(img1, img2, model='vgg'):
     """
     Calculate the LPIPS score between two images (torch tensor format).
@@ -95,8 +101,10 @@ def calculate_lpips(img1, img2, model='vgg'):
     Returns:
         float: The LPIPS score (lower means more similar).
     """
-    # Load LPIPS model
-    loss_fn = lpips.LPIPS(net=model)
+    # Load LPIPS model once and cache it (validation calls this per view)
+    if model not in _LPIPS_CACHE:
+        _LPIPS_CACHE[model] = lpips.LPIPS(net=model)
+    loss_fn = _LPIPS_CACHE[model]
 
     # Ensure tensors are on the same device
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -179,11 +187,14 @@ class LF_divide_integrate(object):
         return LF_divided
 
     def LFintegrate(self, LF_divided):
-        LF_divided = LF_divided[:, :, :, :, self.bdr*self.scale:(self.bdr+self.stride)*self.scale,
-                                self.bdr*self.scale:(self.bdr+self.stride)*self.scale]
+        h0 = int(round(self.bdr * self.scale))
+        h1 = int(round((self.bdr + self.stride) * self.scale))
+        w0 = int(round(self.bdr * self.scale))
+        w1 = int(round((self.bdr + self.stride) * self.scale))
+        LF_divided = LF_divided[:, :, :, :, h0:h1, w0:w1]
         LF = rearrange(LF_divided, '(numU numV) c u v h w -> c u v (numU h) (numV w)',
                        numU=self.numU, numV=self.numV)
-        LF = LF[:, :, :, 0:self.h*self.scale, 0:self.w*self.scale]
+        LF = LF[:, :, :, 0:int(round(self.h * self.scale)), 0:int(round(self.w * self.scale))]
         return LF
 
 
@@ -231,7 +242,7 @@ def LF_interpolate(LF, size=None, scale_factor=None, mode='nearest'):
     [b, c, u, v, h, w] = LF.size()
     LF = rearrange(LF, 'b c u v h w -> (b u v) c h w')
     if size is None:
-        size = [int(h*scale_factor), int(w*scale_factor)]
+        size = [int(round(h*scale_factor)), int(round(w*scale_factor))]
     if mode == 'nearest':
         LF_upscale = F.interpolate(LF, size=size, mode=mode)
     else:

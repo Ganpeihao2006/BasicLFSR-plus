@@ -1,11 +1,9 @@
 from common import main_test as main
-from option import args
+from option import args, apply_ssr_angular_resolution
 import os
 
 args.task = 'SSR'
-args.angRes = 5
-args.angRes_in_for_test = args.angRes
-args.angRes_out_for_test = args.angRes
+apply_ssr_angular_resolution(args)
 
 args.patch_size_for_test = 32
 args.stride_for_test = 16
@@ -20,4 +18,3 @@ if __name__ == '__main__':
     args.model_name = 'EPIT_SSR'
     args.path_pre_pth = '.pth/SSR/xx.pth'
     main(args)
-
